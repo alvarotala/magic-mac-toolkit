@@ -31,6 +31,7 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
     func makeView() -> AnyView { AnyView(LinksView(manager: self)) }
 
     func start() {
+        systemLinks.rememberCurrentBrowser()
         monitor.modifier = modifier
         refreshCapture()
         NotificationCenter.default.addObserver(self, selector: #selector(activated(_:)),
@@ -104,8 +105,10 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
         let recent = monitor.consumeExternalClick(sender: sender)
         let held = modifier.matches(CGEventSource.flagsState(.combinedSessionState))
         let links = urls.compactMap { WebLink.validated($0.absoluteString) }
-        guard !links.isEmpty else { return }
+        let documents = urls.filter(WebLink.localDocument)
+        guard !links.isEmpty || !documents.isEmpty else { return }
         reload()
+        if !documents.isEmpty { forwardDocuments(documents) }
         for link in links {
             if let target = systemLinks.routes.target(for: link, enabled: enabled, shortcut: held || recent,
                                                       browsers: browsers) {
@@ -117,6 +120,26 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
                 enqueue(link)
             }
         }
+    }
+
+    private func forwardDocuments(_ files: [URL]) {
+        let id = systemLinks.routes.browserID(for: "https")
+        guard let browser = browsers.first(where: { $0.id == id }) else {
+            showDocumentError()
+            return
+        }
+        Task {
+            do {
+                for file in files { try await systemLinks.forward(file, to: browser) }
+            } catch { showDocumentError() }
+        }
+    }
+
+    private func showDocumentError() {
+        let alert = NSAlert()
+        alert.messageText = "No se pudo abrir el documento web"
+        alert.informativeText = "Elegí un navegador para el clic normal en Enlaces o usá Abrir con en Finder."
+        alert.runModal()
     }
 
     private func enqueue(_ link: URL, error: String? = nil) {

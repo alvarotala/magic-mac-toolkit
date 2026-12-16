@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import SwiftUI
 
 @main
@@ -20,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        // Refresh this exact bundle when a local update replaces an older copy.
+        // Registering capabilities does not select the default browser.
+        LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
         NSApp.setActivationPolicy(.accessory)
         installMenu()
         modules.forEach { $0.start() }
@@ -38,6 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Launch Services can relay the event on behalf of the actual source.
         let pid = source?.activationPolicy == .regular ? source?.processIdentifier : nil
         links.receive(urls, from: pid)
+    }
+
+    func application(_ application: NSApplication, continue activity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = activity.webpageURL, WebLink.validated(url.absoluteString) != nil else { return false }
+        self.application(application, open: [url])
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {

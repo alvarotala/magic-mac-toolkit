@@ -109,14 +109,87 @@ extension ExternalLinksTests {
         let own = try XCTUnwrap(Bundle.main.bundleIdentifier)
         var handlers = ["https": chrome.id, "http": brave.id]
         let system = SystemLinks(defaults: defaults, resolve: { handlers[$0] }) { target, scheme in
-            if scheme == "http" { throw CocoaError(.userCancelled) }
-            handlers[scheme] = target == Bundle.main.bundleURL ? own : self.chrome.id
+            if scheme == "https" { throw CocoaError(.userCancelled) }
+            handlers[scheme] = target == Bundle.main.bundleURL ? own : self.brave.id
         }
         await system.change(activate: true, browsers: [brave, chrome])
-        XCTAssertEqual(system.routes.intercepted, ["https"])
+        XCTAssertEqual(system.routes.intercepted, ["http"])
         XCTAssertNotNil(system.problem)
         await system.change(activate: false, browsers: [brave, chrome])
         XCTAssertEqual(handlers, ["https": chrome.id, "http": brave.id])
         XCTAssertNil(system.problem)
+    }
+}
+
+extension ExternalLinksTests {
+    func testCompiledAppDeclaresWebDocumentsAndBrowsingActivity() throws {
+        let info = try XCTUnwrap(Bundle.main.infoDictionary)
+        let groups = try XCTUnwrap(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        let types = groups.filter { $0["CFBundleTypeRole"] as? String == "Viewer" }
+            .flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
+        XCTAssertEqual(Set(types), ["public.html", "public.xhtml"])
+        let activities = try XCTUnwrap(info["NSUserActivityTypes"] as? [String])
+        XCTAssertTrue(activities.contains(NSUserActivityTypeBrowsingWeb))
+    }
+
+    func testDocumentForwardingOnlyAcceptsLocalWebDocuments() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for ext in ["htm", "HTML", "xhtml", "xht", "txt", "app"] {
+            let file = root.appending(path: "sample." + ext)
+            try Data().write(to: file)
+            XCTAssertEqual(WebLink.localDocument(file), !["txt", "app"].contains(ext))
+            XCTAssertNil(WebLink.validated(file.absoluteString))
+        }
+        let directory = root.appending(path: "folder.html")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        XCTAssertFalse(WebLink.localDocument(directory))
+        let alias = root.appending(path: "alias.html")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root.appending(path: "sample.txt"))
+        XCTAssertFalse(WebLink.localDocument(alias))
+        XCTAssertFalse(WebLink.localDocument(URL(string: "file://remote/path.html")!))
+        XCTAssertFalse(WebLink.localDocument(url))
+    }
+
+    @MainActor
+    func testHTTPFirstWaitsForCombinedRegistrationAndSupportsManualChange() async throws {
+        let suite = "test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let own = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        var calls = [String]()
+        var delayedReads = 0
+        let system = SystemLinks(defaults: defaults, resolve: { _ in
+            if calls.isEmpty { return self.chrome.id }
+            delayedReads += 1
+            return delayedReads <= 2 ? self.chrome.id : own
+        }) { _, scheme in calls.append(scheme) }
+        await system.change(activate: true, browsers: [chrome])
+        XCTAssertEqual(calls, ["http"])
+        XCTAssertEqual(system.routes.intercepted, ["http", "https"])
+        XCTAssertNil(system.problem)
+
+        let manual = SystemLinks(defaults: defaults, resolve: { _ in self.brave.id }) { _, _ in XCTFail() }
+        manual.rememberCurrentBrowser()
+        let afterSwitch = SystemLinks(defaults: defaults, resolve: { _ in own }) { _, _ in XCTFail() }
+        afterSwitch.refresh()
+        XCTAssertEqual(afterSwitch.routes.target(for: url, enabled: true, shortcut: false, browsers: [chrome, brave]), brave)
+    }
+
+    @MainActor
+    func testDecliningBrowserPromptDoesNotRequestHTTPS() async throws {
+        let suite = "test." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var calls = [String]()
+        let system = SystemLinks(defaults: defaults, resolve: { _ in self.chrome.id }) { _, scheme in
+            calls.append(scheme)
+            throw CocoaError(.userCancelled)
+        }
+        await system.change(activate: true, browsers: [chrome])
+        XCTAssertEqual(calls, ["http"])
+        XCTAssertTrue(system.routes.intercepted.isEmpty)
+        XCTAssertNotNil(system.problem)
     }
 }

@@ -1,7 +1,8 @@
 import AppKit
 
 struct LinkRoutes {
-    static let schemes = ["https", "http"]
+    // macOS presents the browser chooser for HTTP. That request can cover HTTPS too.
+    static let schemes = ["http", "https"]
     let ownID: String
     var handlers: [String: String]
     var saved: [String: String]
@@ -59,7 +60,18 @@ final class SystemLinks: ObservableObject {
         for scheme in LinkRoutes.schemes {
             handlers[scheme] = resolve(scheme)
         }
-        if handlers != routes.handlers { routes.handlers = handlers }
+        if handlers != routes.handlers {
+            routes.handlers = handlers
+            if !changing { problem = nil }
+        }
+    }
+
+    /// Remember the normal destination before a manual change in Desktop & Dock.
+    func rememberCurrentBrowser() {
+        refresh()
+        let previous = routes.saved
+        routes.rememberBrowsers()
+        if previous != routes.saved { defaults.set(routes.saved, forKey: Self.key) }
     }
 
     func forwarders(in browsers: [Browser]) -> [Browser] {
@@ -85,14 +97,12 @@ final class SystemLinks: ObservableObject {
             refresh()
             changing = false
         }
-        refresh()
+        rememberCurrentBrowser()
         if activate {
-            routes.rememberBrowsers()
             guard forwarders(in: browsers).count == LinkRoutes.schemes.count else {
                 problem = "Elegí primero un navegador habitual para los enlaces en Ajustes del Sistema."
                 return
             }
-            defaults.set(routes.saved, forKey: Self.key)
         }
         for scheme in LinkRoutes.schemes {
             refresh()
@@ -111,11 +121,29 @@ final class SystemLinks: ObservableObject {
             do {
                 try await setHandler(target, scheme)
             } catch {
-                problem = "macOS no confirmó el cambio. Revisá el navegador predeterminado en Ajustes del Sistema › Escritorio y Dock."
-                return
+                refresh()
+                // Never prompt for a second scheme if the first was declined.
+                if routes.intercepted.contains(scheme) != activate {
+                    let detail = error as NSError
+                    if detail.code == NSUserCancelledError && detail.domain == NSCocoaErrorDomain {
+                        problem = "Se canceló el cambio de navegador."
+                    } else {
+                        problem = "macOS no confirmó el cambio de \(scheme.uppercased()) (\(detail.domain) \(detail.code)). Revisá Ajustes del Sistema › Escritorio y Dock."
+                    }
+                    return
+                }
             }
+
+            // The async completion can precede the Launch Services cache update.
+            // Re-read both schemes before deciding whether a second request is necessary.
+            for _ in 0..<8 {
+                refresh()
+                if routes.intercepted.count == (activate ? LinkRoutes.schemes.count : 0) { return }
+                try? await Task.sleep(for: .milliseconds(125))
+            }
+            refresh()
+            guard routes.intercepted.contains(scheme) == activate else { break }
         }
-        refresh()
         if routes.intercepted.count != (activate ? LinkRoutes.schemes.count : 0) {
             problem = "El cambio está pendiente. Revisá el navegador predeterminado en Escritorio y Dock."
         }

@@ -26,7 +26,10 @@ struct ExternalLinksView: View {
                     }
                     Spacer(minLength: 4)
                     if system.changing {
-                        ProgressView().controlSize(.small)
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text("Esperando a macOS…").font(.callout)
+                        }
                     } else {
                         Button(active ? "Desactivar…" : "Activar…") { confirm = true }
                     }

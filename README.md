@@ -19,9 +19,13 @@ Mantené **⌥ Opción** al hacer clic en un enlace HTTP o HTTPS. Elegí una fil
 - En **Enlaces** podés pausar el atajo independientemente del gestor, cambiar la tecla, actualizar los navegadores o abrir **Probar selector** con `example.com`. El ejemplo solo navega si elegís un destino.
 - Es necesario habilitar **Accesibilidad** para reconocer los enlaces al hacer clic. El monitor solo consulta el elemento bajo el cursor al detectar la combinación exacta. Si la app no expone un enlace accesible o no responde en 75 ms, deja pasar el clic original. Algunas apps asignan acciones propias a ⌥ + clic. En estos casos, copiá la dirección y usá **Abrir enlace copiado…** en el menú de la varita.
 - Se detectan navegadores con Launch Services. Para Chrome, Brave, Edge, Chromium y Vivaldi se leen los nombres y directorios de perfil de `Local State` de las ubicaciones habituales. Los perfiles elegidos se abren con `--profile-directory`. Un navegador con un solo perfil se abre normalmente. En Safari se respetan [sus reglas de perfil para enlaces externos](https://support.apple.com/es-es/105100). En otros navegadores sin integración de perfiles, el selector ofrece la aplicación.
-- El módulo no guarda un historial de enlaces. Lee el portapapeles solo al pedirlo desde el menú. En UserDefaults guarda el estado del atajo, la tecla elegida y, si activás el modo opcional, los identificadores de navegador para el clic normal.
+- El módulo no guarda un historial de enlaces. Lee el portapapeles solo al pedirlo desde el menú. En UserDefaults guarda el estado del atajo, la tecla elegida y los identificadores de los navegadores habituales. Esto permite reenviar el clic normal si elegís la app manualmente en Escritorio y Dock.
 
 ### WhatsApp y enlaces externos
+
+La app se registra para HTTP, HTTPS, documentos HTML y XHTML y la actividad de navegación web. Abrila antes de buscarla en **Ajustes del Sistema › Escritorio y Dock › Navegador web predeterminado**. Si tenías ese panel abierto al actualizar, volvé a abrirlo para actualizar la lista. El registro de capacidades no cambia el navegador predeterminado.
+
+Si elegís explícitamente la app en **Abrir con** para un documento HTML o XHTML local, se reenvía al navegador habitual. El botón de activación solo solicita las asociaciones de enlaces y comprueba las dos tras la respuesta de macOS.
 
 Para WhatsApp de macOS, el gestor también busca enlaces en los botones, las etiquetas y el texto bajo el cursor. Si una vista previa presenta destinos contradictorios o no se puede localizar la URL, deja pasar el clic.
 
