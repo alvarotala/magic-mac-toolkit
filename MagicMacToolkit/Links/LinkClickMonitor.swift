@@ -62,6 +62,10 @@ final class LinkClickMonitor {
     private var tap: LinkMouseTap?
     var isRunning: Bool { tap?.isRunning == true }
 
+    func consumeExternalClick(sender: pid_t?) -> Bool {
+        tap?.unresolved.withLock { $0.consume(sender: sender, now: ProcessInfo.processInfo.systemUptime) } ?? false
+    }
+
     func start(onLink: @escaping (URL) -> Void) -> Bool {
         stop()
         guard AXIsProcessTrusted() else { return false }
@@ -85,6 +89,7 @@ final class LinkClickMonitor {
 /// Run separately so window scans and the app's UI never hold up normal clicks.
 /// The port is assigned once, before starting the thread. Only that thread uses the filter.
 private final class LinkMouseTap: @unchecked Sendable {
+    let unresolved = OSAllocatedUnfairLock(initialState: ExternalClick())
     let modifier: OSAllocatedUnfairLock<LinkModifier>
     private let deliver: @MainActor (LinkMouseTap, URL) -> Void
     private var port: CFMachPort?
@@ -137,15 +142,23 @@ private final class LinkMouseTap: @unchecked Sendable {
 
     private func consume(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            unresolved.withLock { $0 = ExternalClick() }
             _ = filter.handle(type, number: 0, flags: [], modifier: .option) { nil }
             if type == .tapDisabledByTimeout, let port, CFMachPortIsValid(port) {
                 CGEvent.tapEnable(tap: port, enable: true)
             }
             return false
         }
-        let decision = filter.handle(type, number: event.getIntegerValueField(.mouseEventNumber),
-                                     flags: event.flags, modifier: modifier.withLock { $0 }) {
+        let shortcut = modifier.withLock { $0 }
+        let number = event.getIntegerValueField(.mouseEventNumber)
+        let decision = filter.handle(type, number: number, flags: event.flags, modifier: shortcut) {
             LinkHitTest.resolve(at: event.location)
+        }
+        let target = pid_t(clamping: event.getIntegerValueField(.eventTargetUnixProcessID))
+        unresolved.withLock {
+            $0.note(type, number: number, target: target,
+                    unresolved: decision == .pass && shortcut.matches(event.flags),
+                    now: ProcessInfo.processInfo.systemUptime)
         }
         switch decision {
         case .pass: return false
@@ -181,7 +194,14 @@ enum LinkHitTest {
         guard DispatchTime.now() < deadline,
               AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x),
                                                Float(point.y), &hit) == .success,
-              var element = hit else { return nil }
+              let hit else { return nil }
+        if let link = standardLink(at: point, hit: hit, deadline: deadline) { return link }
+        guard DispatchTime.now() < deadline else { return nil }
+        return WhatsAppLink.resolve(hit: hit, point: point, deadline: deadline)
+    }
+
+    private static func standardLink(at point: CGPoint, hit: AXUIElement, deadline: DispatchTime) -> URL? {
+        var element = hit
         for _ in 0..<6 {
             guard DispatchTime.now() < deadline else { return nil }
             AXUIElementSetMessagingTimeout(element, 0.02)

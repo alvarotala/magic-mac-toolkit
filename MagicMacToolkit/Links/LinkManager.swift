@@ -14,6 +14,8 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
     @Published private(set) var status: Status = .paused
     @Published private(set) var browsers: [Browser] = []
 
+    let systemLinks = SystemLinks()
+    private var waiting: [(URL, String?)] = []
     private let monitor = LinkClickMonitor()
     private let accessibility = AccessibilityDriver()
     private var panel: LinkPickerPanel?
@@ -31,9 +33,9 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
     func start() {
         monitor.modifier = modifier
         refreshCapture()
-        NotificationCenter.default.addObserver(self, selector: #selector(refreshCapture),
+        NotificationCenter.default.addObserver(self, selector: #selector(activated(_:)),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
-        let timer = Timer(timeInterval: 4, target: self, selector: #selector(refreshCapture),
+        let timer = Timer(timeInterval: 4, target: self, selector: #selector(checkPermission(_:)),
                           userInfo: nil, repeats: true)
         timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
@@ -44,6 +46,7 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
         monitor.stop()
         permissionTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
+        waiting.removeAll()
         dismiss()
     }
 
@@ -66,7 +69,10 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
         }
     }
 
-    @objc func refreshCapture() {
+    @objc private func activated(_ notification: Notification) { refreshCapture() }
+    @objc private func checkPermission(_ timer: Timer) { refreshCapture() }
+
+    func refreshCapture() {
         let next: Status
         if !enabled {
             monitor.stop()
@@ -79,7 +85,7 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
         } else {
             let started = monitor.start { [weak self] url in
                 guard let self, self.enabled else { return }
-                self.present(url)
+                self.enqueue(url)
             }
             next = started ? .active : .unavailable
         }
@@ -87,8 +93,41 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
     }
 
     func reload() {
+        systemLinks.refresh()
         let installed = BrowserCatalog.discover()
         if installed != browsers { browsers = installed }
+    }
+
+    func receive(_ urls: [URL], from sender: pid_t?) {
+        // Snapshot the shortcut before looking up browsers. On a cold launch the
+        // tap isn't running yet, so also check the keys that are still held.
+        let recent = monitor.consumeExternalClick(sender: sender)
+        let held = modifier.matches(CGEventSource.flagsState(.combinedSessionState))
+        let links = urls.compactMap { WebLink.validated($0.absoluteString) }
+        guard !links.isEmpty else { return }
+        reload()
+        for link in links {
+            if let target = systemLinks.routes.target(for: link, enabled: enabled, shortcut: held || recent,
+                                                      browsers: browsers) {
+                Task {
+                    do { try await systemLinks.forward(link, to: target) }
+                    catch { enqueue(link, error: "No se pudo abrir el navegador habitual. Elegí otro destino.") }
+                }
+            } else {
+                enqueue(link)
+            }
+        }
+    }
+
+    private func enqueue(_ link: URL, error: String? = nil) {
+        if panel == nil { present(link, error: error) }
+        else { waiting.append((link, error)) }
+    }
+
+    private func showNextLink() {
+        guard panel == nil, !waiting.isEmpty else { return }
+        let (url, error) = waiting.removeFirst()
+        present(url, error: error)
     }
 
     func openCopiedLink() {
@@ -119,7 +158,10 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
         let choices = BrowserDestination.choices(in: browsers)
         let picker = LinkPickerPanel(link: link, choices: choices, error: error)
         picker.didDismiss = { [weak self, weak picker] in
-            if self?.panel === picker { self?.panel = nil }
+            if self?.panel === picker {
+                self?.panel = nil
+                DispatchQueue.main.async { [weak self] in self?.showNextLink() }
+            }
         }
         picker.didSelect = { [weak self] destination in
             self?.open(link, with: destination)
@@ -140,10 +182,9 @@ final class LinkManager: NSObject, ToolkitModule, ObservableObject {
             do {
                 try await BrowserLauncher.open(link, with: destination, installed: browsers)
             } catch {
-                guard panel == nil else { return }
                 let message = (error as? BrowserLauncher.Failure)?.errorDescription
                     ?? "No se pudo abrir el enlace. Elegí otro navegador o copiá la dirección."
-                present(link, error: message)
+                enqueue(link, error: message)
             }
         }
     }

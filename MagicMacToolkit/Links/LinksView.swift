@@ -50,6 +50,7 @@ struct LinksView: View {
                         status
                     }.padding(18)
                 }
+                ExternalLinksView(system: manager.systemLinks, browsers: manager.browsers)
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text("Navegadores").font(.system(size: 15, weight: .semibold))
@@ -90,7 +91,7 @@ struct LinksView: View {
     @ViewBuilder private var status: some View {
         switch manager.status {
         case .active:
-            Label("El clic normal sigue usando tu navegador predeterminado.", systemImage: "checkmark.circle.fill")
+            Label("El atajo está activo. El clic normal abre tu navegador habitual.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.secondary, .green).font(.callout)
         case .paused:
             Label("El atajo está en pausa. Podés seguir abriendo enlaces copiados.", systemImage: "pause.circle")
@@ -99,6 +100,8 @@ struct LinksView: View {
             HStack {
                 Text("Se necesita Accesibilidad para detectar enlaces.").font(.callout)
                 Spacer()
+                Button("Mostrar app") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
+                    .help("Mostrar esta copia en Finder para autorizarla si macOS aún muestra una versión anterior")
                 Button("Abrir Accesibilidad…") { manager.requestPermission() }
             }
         case .unavailable:

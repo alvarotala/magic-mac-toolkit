@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var modules: [any ToolkitModule] = [windows, links]
     private var panel: NSWindow?
     private var statusItem: NSStatusItem?
+    private var launchedForLinks = false
 
     static func main() {
         let app = NSApplication.shared
@@ -25,7 +26,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let event = NSAppleEventManager.shared().currentAppleEvent
         let login = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
             == OSType(keyAELaunchedAsLogInItem)
-        if !login || !windows.trusted { showWindow() }
+        if !launchedForLinks && (!login || !windows.trusted) { showWindow() }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        launchedForLinks = true
+        let sender = NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
+        let source = sender.flatMap { NSRunningApplication(processIdentifier: $0) }
+        // Launch Services can relay the event on behalf of the actual source.
+        let pid = source?.activationPolicy == .regular ? source?.processIdentifier : nil
+        links.receive(urls, from: pid)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

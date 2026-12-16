@@ -13,13 +13,24 @@ El proyecto usa firma local ad hoc. Conservá una sola copia en ejecución. Si c
 
 ## Enlaces
 
-Mantené **⌥ Opción** al hacer clic en un enlace HTTP o HTTPS. Elegí una fila del selector para abrirlo. El clic normal y **⌘ + clic** conservan su comportamiento habitual. No hace falta cambiar el navegador predeterminado.
+Mantené **⌥ Opción** al hacer clic en un enlace HTTP o HTTPS. Elegí una fila del selector para abrirlo. El clic normal y **⌘ + clic** conservan su comportamiento habitual. La detección directa funciona sin cambiar el navegador predeterminado.
 
 - El panel aparece cerca del cursor. Podés elegir por número, usar ↑ y ↓ con Enter, copiar el enlace o cancelar con Esc. Si hay varios perfiles compatibles, cada uno tiene su propia fila.
 - En **Enlaces** podés pausar el atajo independientemente del gestor, cambiar la tecla, actualizar los navegadores o abrir **Probar selector** con `example.com`. El ejemplo solo navega si elegís un destino.
 - Es necesario habilitar **Accesibilidad** para reconocer los enlaces al hacer clic. El monitor solo consulta el elemento bajo el cursor al detectar la combinación exacta. Si la app no expone un enlace accesible o no responde en 75 ms, deja pasar el clic original. Algunas apps asignan acciones propias a ⌥ + clic. En estos casos, copiá la dirección y usá **Abrir enlace copiado…** en el menú de la varita.
 - Se detectan navegadores con Launch Services. Para Chrome, Brave, Edge, Chromium y Vivaldi se leen los nombres y directorios de perfil de `Local State` de las ubicaciones habituales. Los perfiles elegidos se abren con `--profile-directory`. Un navegador con un solo perfil se abre normalmente. En Safari se respetan [sus reglas de perfil para enlaces externos](https://support.apple.com/es-es/105100). En otros navegadores sin integración de perfiles, el selector ofrece la aplicación.
-- El módulo no cambia las preferencias de los navegadores ni guarda un historial de enlaces. Lee el portapapeles solo al pedirlo desde el menú. Guarda únicamente el estado del atajo y la tecla elegida en UserDefaults.
+- El módulo no guarda un historial de enlaces. Lee el portapapeles solo al pedirlo desde el menú. En UserDefaults guarda el estado del atajo, la tecla elegida y, si activás el modo opcional, los identificadores de navegador para el clic normal.
+
+### WhatsApp y enlaces externos
+
+Para WhatsApp de macOS, el gestor también busca enlaces en los botones, las etiquetas y el texto bajo el cursor. Si una vista previa presenta destinos contradictorios o no se puede localizar la URL, deja pasar el clic.
+
+En **Enlaces › Enlaces externos › Activar…** podés usar Magic Mac Toolkit como navegador predeterminado del sistema. Es opcional. La app solo solicita el cambio tras tu confirmación y macOS puede pedir que lo autorices. Conservá una sola copia de la app en una ubicación estable. La firma local puede requerir quitar la versión anterior de Accesibilidad y agregar la nueva. **Mostrar app** en Enlaces ayuda a localizar la copia que estás ejecutando.
+
+- Cuando otra app entrega un enlace HTTP o HTTPS a macOS, el atajo muestra el selector. Si soltás la tecla antes de la entrega, el gestor conserva una sola marca de clic reciente hasta 0,9 segundos. Se descarta al siguiente clic, al consumirla o si el emisor identificado es distinto. Si el gestor estaba cerrado o sin permiso, mantené la tecla presionada hasta ver el selector.
+- El clic normal se reenvía al navegador habitual, incluso con el atajo en pausa. Podés cambiar ese destino en **Clic normal**. Si el navegador dejó de estar disponible, aparece el selector.
+- **Desactivar…** vuelve a elegir el navegador habitual como predeterminado. También podés cambiarlo en **Ajustes del Sistema › Escritorio y Dock**. Conviene hacerlo antes de borrar la app.
+- El respaldo cubre los enlaces que las aplicaciones envían a macOS. Una vista interna que no expone el enlace ni lo entrega al sistema sigue requiriendo **Abrir enlace copiado…**.
 
 ## Ventanas
 
@@ -41,7 +52,7 @@ Se guardan los nombres e identificadores de apps, monitores, geometrías y fecha
 - `App/` contiene la barra de menús, el ciclo de vida y el protocolo `ToolkitModule`. Para agregar un módulo, implementá el protocolo y registralo en la lista `modules` de `AppDelegate`.
 - `Core/` contiene la geometría, el emparejamiento de ventanas, la espera de pantallas y el almacenamiento local.
 - `Windows/` conecta las notificaciones de macOS, las pantallas físicas y la API de Accesibilidad con el motor.
-- `Links/` contiene la detección de enlaces por Accesibilidad, el catálogo de navegadores, la selección de perfiles y el panel flotante.
+- `Links/` contiene la detección de enlaces por Accesibilidad, el catálogo de navegadores, la selección de perfiles, el panel flotante y el reenvío opcional de enlaces externos.
 - `UI/` contiene el panel, los ajustes y el mapa de pantallas. El mapa se dibuja con SwiftUI a partir de las dimensiones en puntos.
 - `MagicMacToolkitTests/` cubre la lógica sin mover ventanas ni solicitar permisos.
 
@@ -62,3 +73,4 @@ xcodebuild -project MagicMacToolkit.xcodeproj -scheme MagicMacToolkit -configura
 5. En **Enlaces**, verificá la lista de navegadores y usá **Probar selector**. Comprobá que Esc cierre el panel, que las flechas cambien la selección y que se distingan los perfiles.
 6. En un enlace web accesible, comprobá que ⌥ + clic muestre un solo selector, sin navegar hasta que elijas destino. Verificá ⌘ + clic y el clic normal con el atajo predeterminado.
 7. Probá un perfil de Chromium con el navegador cerrado y de nuevo con otro perfil abierto. Verificá que el enlace se abra en el perfil elegido y conserve los parámetros y el fragmento.
+8. Con un enlace de prueba en WhatsApp, verificá ⌥ + clic sobre el texto y la vista previa. Si la URL no es accesible, activá **Enlaces externos**. Comprobá también el clic normal y la desactivación del modo opcional.
