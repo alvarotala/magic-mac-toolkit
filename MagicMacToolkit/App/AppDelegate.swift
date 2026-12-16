@@ -5,7 +5,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let windows = WindowManager()
-    private lazy var modules: [any ToolkitModule] = [windows]
+    private let links = LinkManager()
+    private lazy var modules: [any ToolkitModule] = [windows, links]
     private var panel: NSWindow?
     private var statusItem: NSStatusItem?
 
@@ -68,6 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         label.isEnabled = false
         menu.addItem(.separator())
         add("Abrir Magic Mac Toolkit…", #selector(showWindow), to: menu)
+        add("Abrir enlace copiado…", #selector(openCopiedLink), to: menu)
+        menu.addItem(.separator())
         add("Guardar posiciones ahora", #selector(capture), to: menu, enabled: windows.ready)
         add("Restaurar posiciones", #selector(restore), to: menu, enabled: windows.ready && !windows.rows.isEmpty)
         add(windows.enabled ? "Pausar gestor" : "Reanudar gestor", #selector(toggle), to: menu)
@@ -81,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.isEnabled = enabled
     }
 
+    @objc private func openCopiedLink() { links.openCopiedLink() }
     @objc private func capture() { windows.capture() }
     @objc private func restore() { windows.restore() }
     @objc private func toggle() { windows.setEnabled(!windows.enabled) }
