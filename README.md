@@ -1,2 +1,50 @@
-# magic-mac-toolkit
+# Magic Mac Toolkit
 
+Utilidad de barra de menús para macOS, escrita en Swift con AppKit y SwiftUI. El primer módulo recuerda dónde dejaste tus ventanas. Funciona localmente, sin servicios externos ni dependencias de terceros.
+
+## Primer uso
+
+1. Abrí `MagicMacToolkit.xcodeproj` con Xcode 16 o superior, elegí el esquema **MagicMacToolkit** y ejecutalo en **My Mac**. El destino mínimo es macOS 14. También podés abrir directamente la app compilada.
+2. En **Ventanas**, usá **Abrir Accesibilidad…** y habilitá Magic Mac Toolkit en **Ajustes del Sistema › Privacidad y seguridad › Accesibilidad**. La app comprueba el permiso periódicamente.
+3. Acomodá las ventanas con tus monitores conectados. El gestor aprende automáticamente. **Guardar ahora** toma las posiciones actuales de las ventanas abiertas y no minimizadas.
+4. Cerrá el panel para dejar el gestor funcionando. El ícono de la varita en la barra de menús permite abrirlo, pausar, guardar, restaurar o salir. En **Ajustes** podés activar el inicio de sesión.
+
+El proyecto usa firma local ad hoc. Conservá una sola copia en ejecución. Si cambiás la firma o recompilás y macOS deja de reconocer la app, revisá el permiso de Accesibilidad para la nueva copia. Para distribuirla habría que configurar una identidad de firma y notarización.
+
+## Qué hace
+
+- Guarda una posición y tamaño por ventana y por combinación de pantallas. Identifica el panel integrado y usa el UUID del monitor externo cuando está disponible. Convierte las coordenadas de macOS al sistema de Accesibilidad y respeta el área útil del monitor.
+- Suspende el aprendizaje durante el reposo. Al despertar, iniciar o cambiar la configuración, espera a que se estabilicen las pantallas. Si un monitor aparece tarde, vuelve a aplicar su distribución. macOS puede mover las ventanas temporalmente mientras tanto.
+- Cuando se reabre una app, intenta reconocer sus ventanas por aplicación, identificador de Accesibilidad y título. Si faltan datos, usa posiciones recientes libres de esa misma app. Varias ventanas idénticas o con títulos cambiantes pueden intercambiar posiciones.
+- Deja las ventanas minimizadas en el Dock. Cuando se vuelven a abrir, intenta recuperar su posición y tamaño anterior. Evita diálogos, ventanas modales, apps ocultas y pantalla completa nativa. No cambia de Space ni abre aplicaciones cerradas.
+- Usa avisos de Accesibilidad y una revisión periódica de respaldo. Tras solicitar un movimiento, verifica el resultado y limita los reintentos. Algunas aplicaciones restringen cambios de tamaño o posición. **Actividad** muestra los eventos recientes de la sesión.
+- **Restaurar** aplica las últimas posiciones aprendidas. **Guardar ahora** actualiza esa memoria. Al borrar las posiciones desde **Ajustes**, el gestor se pausa.
+
+## Datos
+
+Las posiciones se escriben de forma atómica en
+`~/Library/Application Support/MagicMacToolkit/positions-v1.json`.
+Se guardan los nombres e identificadores de apps, monitores, geometrías y fechas. Los títulos de ventana y los identificadores AX se convierten a hashes SHA-256 antes de persistirlos. No se captura la pantalla. La actividad permanece en memoria. La preferencia de pausa usa UserDefaults.
+
+## Desarrollo
+
+- `App/` contiene la barra de menús, el ciclo de vida y el protocolo `ToolkitModule`. Para agregar un módulo, implementá el protocolo y registralo en la lista `modules` de `AppDelegate`.
+- `Core/` contiene la geometría, el emparejamiento de ventanas, la espera de pantallas y el almacenamiento local.
+- `Windows/` conecta las notificaciones de macOS, las pantallas físicas y la API de Accesibilidad con el motor.
+- `UI/` contiene el panel, los ajustes y el mapa de pantallas. El mapa se dibuja con SwiftUI a partir de las dimensiones en puntos.
+- `MagicMacToolkitTests/` cubre la lógica sin mover ventanas ni solicitar permisos.
+
+Para probar con el Xcode instalado en Aplicaciones, incluso si xcode-select apunta a Command Line Tools, ejecutá desde la raíz del repo
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -project MagicMacToolkit.xcodeproj -scheme MagicMacToolkit -destination 'platform=macOS' test
+xcodebuild -project MagicMacToolkit.xcodeproj -scheme MagicMacToolkit -configuration Release -destination 'platform=macOS' build
+```
+
+## Prueba manual de integración
+
+1. Conectá una segunda pantalla y mové una ventana estándar a cada monitor. Verificá el nombre del monitor en **Posiciones guardadas**.
+2. Cerrá y volvé a abrir una de las apps. Comprobá su posición y tamaño.
+3. Minimizá una ventana del segundo monitor. Poné la Mac en reposo y despertala. Al estabilizarse las pantallas, la ventana debe seguir minimizada. Abrila desde el Dock y verificá que vuelva al segundo monitor.
+4. Desconectá el monitor externo, mové una ventana en el integrado y volvé a conectar el monitor. La distribución de dos pantallas debe conservarse.
